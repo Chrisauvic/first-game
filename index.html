@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>星轨跳跃</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #111827;
+      color: #f8fafc;
+      font-family: Arial, "Microsoft YaHei", sans-serif;
+      touch-action: none;
+      user-select: none;
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+    }
+
+    .game-shell {
+      position: relative;
+      width: min(100vw, 1100px);
+      height: min(100vh, 640px);
+      background:
+        radial-gradient(circle at 22% 18%, rgba(245, 158, 11, 0.3), transparent 22%),
+        radial-gradient(circle at 80% 14%, rgba(45, 212, 191, 0.24), transparent 20%),
+        linear-gradient(180deg, #172554 0%, #1f2937 54%, #111827 100%);
+      overflow: hidden;
+      border: 2px solid rgba(248, 250, 252, 0.16);
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.42);
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .hud {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      pointer-events: none;
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
+    }
+
+    .score-card {
+      min-width: 118px;
+      padding: 10px 14px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(15, 23, 42, 0.58);
+      backdrop-filter: blur(8px);
+      border-radius: 8px;
+    }
+
+    .score-label {
+      display: block;
+      margin-bottom: 2px;
+      color: #bae6fd;
+      font-size: 12px;
+      letter-spacing: 0;
+    }
+
+    .score-value {
+      font-size: 26px;
+      font-weight: 800;
+      line-height: 1;
+    }
+
+    .hint {
+      max-width: min(52vw, 460px);
+      color: rgba(248, 250, 252, 0.78);
+      font-size: 14px;
+      text-align: right;
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: rgba(2, 6, 23, 0.58);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 160ms ease;
+    }
+
+    .overlay.show {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .panel {
+      width: min(92vw, 430px);
+      padding: 28px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.9);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.36);
+      text-align: center;
+    }
+
+    .panel h1 {
+      margin: 0 0 10px;
+      font-size: clamp(28px, 7vw, 46px);
+      line-height: 1;
+      letter-spacing: 0;
+    }
+
+    .panel p {
+      margin: 8px 0 22px;
+      color: #cbd5e1;
+      font-size: 16px;
+      line-height: 1.5;
+    }
+
+    .final-score {
+      color: #fbbf24;
+      font-size: 24px;
+      font-weight: 800;
+    }
+
+    button {
+      min-width: 152px;
+      min-height: 48px;
+      border: 0;
+      border-radius: 8px;
+      background: #14b8a6;
+      color: #042f2e;
+      font: inherit;
+      font-size: 17px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 12px 24px rgba(20, 184, 166, 0.24);
+    }
+
+    button:active {
+      transform: translateY(1px);
+    }
+
+    .touch-controls {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: 14px;
+      display: none;
+      justify-content: space-between;
+      align-items: end;
+      pointer-events: none;
+    }
+
+    .touch-group {
+      display: flex;
+      gap: 10px;
+      pointer-events: auto;
+    }
+
+    .touch-btn {
+      width: 62px;
+      min-width: 62px;
+      height: 62px;
+      min-height: 62px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 50%;
+      background: rgba(15, 23, 42, 0.6);
+      color: #f8fafc;
+      font-size: 26px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+      backdrop-filter: blur(8px);
+    }
+
+    .touch-btn.jump {
+      width: 76px;
+      min-width: 76px;
+      height: 76px;
+      min-height: 76px;
+      background: rgba(251, 191, 36, 0.88);
+      color: #422006;
+      font-size: 18px;
+    }
+
+    @media (hover: none), (pointer: coarse), (max-width: 760px) {
+      .game-shell {
+        width: 100vw;
+        height: 100vh;
+        border: 0;
+      }
+
+      .touch-controls {
+        display: flex;
+      }
+
+      .hint {
+        display: none;
+      }
+
+      .hud {
+        top: 10px;
+        left: 10px;
+        right: 10px;
+      }
+
+      .score-card {
+        padding: 8px 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="game-shell" aria-label="星轨跳跃游戏">
+    <canvas id="gameCanvas"></canvas>
+
+    <div class="hud">
+      <div class="score-card">
+        <span class="score-label">得分</span>
+        <span class="score-value" id="score">0</span>
+      </div>
+      <div class="hint">A/D 或方向键移动，W/空格/上方向键跳跃。踩到敌人可加分。</div>
+    </div>
+
+    <div class="touch-controls" aria-hidden="true">
+      <div class="touch-group">
+        <button class="touch-btn" data-hold="left" type="button">‹</button>
+        <button class="touch-btn" data-hold="right" type="button">›</button>
+      </div>
+      <button class="touch-btn jump" data-tap="jump" type="button">跳</button>
+    </div>
+
+    <section class="overlay show" id="startOverlay">
+      <div class="panel">
+        <h1>星轨跳跃</h1>
+        <p>越过巡逻敌人，吃掉星星，尽量坚持更久。</p>
+        <button id="startBtn" type="button">开始游戏</button>
+      </div>
+    </section>
+
+    <section class="overlay" id="gameOverOverlay">
+      <div class="panel">
+        <h1>游戏结束</h1>
+        <p>最终得分：<span class="final-score" id="finalScore">0</span></p>
+        <button id="restartBtn" type="button">重新开始</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const scoreEl = document.getElementById("score");
+    const finalScoreEl = document.getElementById("finalScore");
+    const startOverlay = document.getElementById("startOverlay");
+    const gameOverOverlay = document.getElementById("gameOverOverlay");
+    const startBtn = document.getElementById("startBtn");
+    const restartBtn = document.getElementById("restartBtn");
+
+    const keys = {
+      left: false,
+      right: false
+    };
+
+    const world = {
+      width: 960,
+      height: 540,
+      groundY: 448,
+      gravity: 0.82,
+      scroll: 0,
+      speed: 2.45,
+      running: false,
+      gameOver: false,
+      lastTime: 0,
+      spawnTimer: 0,
+      starTimer: 0,
+      difficultyTimer: 0,
+      scoreTick: 0
+    };
+
+    const player = {
+      x: 124,
+      y: 0,
+      w: 38,
+      h: 58,
+      vx: 0,
+      vy: 0,
+      speed: 5.1,
+      jump: 16.4,
+      grounded: false,
+      invincible: 0
+    };
+
+    let enemies = [];
+    let stars = [];
+    let particles = [];
+    let score = 0;
+
+    function resizeCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
+      canvas.width = Math.floor(rect.width * dpr);
+      canvas.height = Math.floor(rect.height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      world.width = rect.width;
+      world.height = rect.height;
+      world.groundY = Math.max(320, rect.height - 92);
+    }
+
+    function resetGame() {
+      score = 0;
+      enemies = [];
+      stars = [];
+      particles = [];
+      world.scroll = 0;
+      world.speed = 2.45;
+      world.spawnTimer = 40;
+      world.starTimer = 90;
+      world.difficultyTimer = 0;
+      world.scoreTick = 0;
+      world.running = true;
+      world.gameOver = false;
+      world.lastTime = performance.now();
+
+      player.x = Math.min(124, world.width * 0.22);
+      player.y = world.groundY - player.h;
+      player.vx = 0;
+      player.vy = 0;
+      player.grounded = true;
+      player.invincible = 48;
+
+      scoreEl.textContent = "0";
+      startOverlay.classList.remove("show");
+      gameOverOverlay.classList.remove("show");
+      requestAnimationFrame(loop);
+    }
+
+    function jump() {
+      if (!world.running || world.gameOver) {
+        return;
+      }
+
+      if (player.grounded) {
+        player.vy = -player.jump;
+        player.grounded = false;
+        burst(player.x + player.w * 0.5, player.y + player.h, "#bae6fd", 8);
+      }
+    }
+
+    function spawnEnemy() {
+      const size = 34 + Math.random() * 14;
+      enemies.push({
+        x: world.width + 36,
+        y: world.groundY - size,
+        w: size,
+        h: size,
+        vx: world.speed + 1.25 + Math.random() * 1.25,
+        phase: Math.random() * Math.PI * 2,
+        stomped: false
+      });
+    }
+
+    function spawnStar() {
+      stars.push({
+        x: world.width + 36,
+        y: world.groundY - 116 - Math.random() * 135,
+        r: 12,
+        vx: world.speed + 0.8,
+        spin: Math.random() * Math.PI * 2,
+        taken: false
+      });
+    }
+
+    function addScore(points) {
+      score += points;
+      scoreEl.textContent = String(score);
+    }
+
+    function endGame() {
+      world.running = false;
+      world.gameOver = true;
+      finalScoreEl.textContent = String(score);
+      gameOverOverlay.classList.add("show");
+    }
+
+    function rectsOverlap(a, b) {
+      return a.x < b.x + b.w &&
+        a.x + a.w > b.x &&
+        a.y < b.y + b.h &&
+        a.y + a.h > b.y;
+    }
+
+    function playerHitBox() {
+      return {
+        x: player.x + 5,
+        y: player.y + 4,
+        w: player.w - 10,
+        h: player.h - 6
+      };
+    }
+
+    function burst(x, y, color, count) {
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x,
+          y,
+          vx: (Math.random() - 0.5) * 6,
+          vy: -Math.random() * 5 - 1,
+          life: 28 + Math.random() * 18,
+          color,
+          size: 3 + Math.random() * 4
+        });
+      }
+    }
+
+    function update() {
+      world.scroll += world.speed;
+      world.spawnTimer--;
+      world.starTimer--;
+      world.difficultyTimer++;
+      world.scoreTick++;
+
+      if (world.scoreTick >= 18) {
+        world.scoreTick = 0;
+        addScore(1);
+      }
+
+      if (world.difficultyTimer >= 420) {
+        world.difficultyTimer = 0;
+        world.speed = Math.min(6.2, world.speed + 0.22);
+      }
+
+      if (world.spawnTimer <= 0) {
+        spawnEnemy();
+        world.spawnTimer = Math.max(46, 112 - world.speed * 7 - Math.random() * 28);
+      }
+
+      if (world.starTimer <= 0) {
+        spawnStar();
+        world.starTimer = 120 + Math.random() * 115;
+      }
+
+      const input = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+      player.vx = input * player.speed;
+      player.x += player.vx;
+      player.x = Math.max(18, Math.min(world.width - player.w - 18, player.x));
+
+      player.vy += world.gravity;
+      player.y += player.vy;
+
+      if (player.y + player.h >= world.groundY) {
+        player.y = world.groundY - player.h;
+        player.vy = 0;
+        player.grounded = true;
+      }
+
+      if (player.invincible > 0) {
+        player.invincible--;
+      }
+
+      enemies.forEach((enemy) => {
+        enemy.x -= enemy.vx;
+        enemy.phase += 0.12;
+      });
+
+      stars.forEach((star) => {
+        star.x -= star.vx;
+        star.spin += 0.08;
+      });
+
+      particles.forEach((particle) => {
+        particle.x += particle.vx;
+        particle.y += particle.vy;
+        particle.vy += 0.24;
+        particle.life--;
+      });
+
+      const hitBox = playerHitBox();
+
+      enemies.forEach((enemy) => {
+        if (enemy.stomped || !rectsOverlap(hitBox, enemy)) {
+          return;
+        }
+
+        const falling = player.vy > 0;
+        const playerFeet = player.y + player.h;
+        const enemyTop = enemy.y + 12;
+
+        if (falling && playerFeet < enemyTop + 18) {
+          enemy.stomped = true;
+          player.vy = -player.jump * 0.62;
+          player.grounded = false;
+          addScore(20);
+          burst(enemy.x + enemy.w / 2, enemy.y + enemy.h / 2, "#fbbf24", 18);
+        } else if (player.invincible <= 0) {
+          burst(player.x + player.w / 2, player.y + player.h / 2, "#fb7185", 26);
+          endGame();
+        }
+      });
+
+      stars.forEach((star) => {
+        if (star.taken) {
+          return;
+        }
+
+        const dx = hitBox.x + hitBox.w / 2 - star.x;
+        const dy = hitBox.y + hitBox.h / 2 - star.y;
+        const distance = Math.hypot(dx, dy);
+
+        if (distance < star.r + Math.min(hitBox.w, hitBox.h) * 0.48) {
+          star.taken = true;
+          addScore(10);
+          burst(star.x, star.y, "#fde68a", 14);
+        }
+      });
+
+      enemies = enemies.filter((enemy) => enemy.x > -80 && !enemy.stomped);
+      stars = stars.filter((star) => star.x > -60 && !star.taken);
+      particles = particles.filter((particle) => particle.life > 0);
+    }
+
+    function drawBackground() {
+      ctx.clearRect(0, 0, world.width, world.height);
+
+      const sky = ctx.createLinearGradient(0, 0, 0, world.height);
+      sky.addColorStop(0, "#172554");
+      sky.addColorStop(0.58, "#1e293b");
+      sky.addColorStop(1, "#0f172a");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, world.width, world.height);
+
+      ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+      for (let i = 0; i < 42; i++) {
+        const x = (i * 127 - world.scroll * 0.22) % (world.width + 90) - 45;
+        const y = 26 + ((i * 53) % Math.max(120, world.groundY - 180));
+        const r = 1 + (i % 3) * 0.6;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      drawHills("#334155", 0.28, 86, 0.56);
+      drawHills("#0f766e", 0.48, 58, 0.74);
+
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(0, world.groundY, world.width, world.height - world.groundY);
+
+      ctx.fillStyle = "#2dd4bf";
+      ctx.fillRect(0, world.groundY, world.width, 6);
+
+      ctx.strokeStyle = "rgba(203, 213, 225, 0.2)";
+      ctx.lineWidth = 2;
+      const tile = 56;
+      const offset = -((world.scroll * 1.8) % tile);
+      for (let x = offset; x < world.width + tile; x += tile) {
+        ctx.beginPath();
+        ctx.moveTo(x, world.groundY + 18);
+        ctx.lineTo(x - 26, world.height);
+        ctx.stroke();
+      }
+    }
+
+    function drawHills(color, speed, height, baseRatio) {
+      const baseY = world.groundY - world.height * (1 - baseRatio);
+      const width = 260;
+      const offset = -((world.scroll * speed) % width);
+
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.66;
+      ctx.beginPath();
+      ctx.moveTo(0, world.groundY);
+
+      for (let x = offset - width; x < world.width + width; x += width) {
+        ctx.lineTo(x + width * 0.5, baseY - height - Math.sin(x) * 14);
+        ctx.lineTo(x + width, world.groundY);
+      }
+
+      ctx.lineTo(world.width, world.groundY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    function drawPlayer() {
+      const blink = player.invincible > 0 && Math.floor(player.invincible / 5) % 2 === 0;
+      if (blink) {
+        ctx.globalAlpha = 0.52;
+      }
+
+      ctx.fillStyle = "#38bdf8";
+      roundRect(player.x, player.y + 10, player.w, player.h - 10, 8);
+      ctx.fill();
+
+      ctx.fillStyle = "#f8fafc";
+      ctx.beginPath();
+      ctx.arc(player.x + 13, player.y + 25, 4, 0, Math.PI * 2);
+      ctx.arc(player.x + 27, player.y + 25, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath();
+      ctx.arc(player.x + 14, player.y + 25, 1.8, 0, Math.PI * 2);
+      ctx.arc(player.x + 28, player.y + 25, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#fbbf24";
+      ctx.fillRect(player.x + 6, player.y + player.h - 4, 10, 8);
+      ctx.fillRect(player.x + player.w - 16, player.y + player.h - 4, 10, 8);
+      ctx.globalAlpha = 1;
+    }
+
+    function drawEnemies() {
+      enemies.forEach((enemy) => {
+        const bob = Math.sin(enemy.phase) * 2;
+        ctx.fillStyle = "#fb7185";
+        roundRect(enemy.x, enemy.y + bob, enemy.w, enemy.h, 8);
+        ctx.fill();
+
+        ctx.fillStyle = "#7f1d1d";
+        ctx.beginPath();
+        ctx.moveTo(enemy.x + 8, enemy.y + bob + 2);
+        ctx.lineTo(enemy.x + 14, enemy.y + bob - 10);
+        ctx.lineTo(enemy.x + 20, enemy.y + bob + 2);
+        ctx.moveTo(enemy.x + enemy.w - 8, enemy.y + bob + 2);
+        ctx.lineTo(enemy.x + enemy.w - 14, enemy.y + bob - 10);
+        ctx.lineTo(enemy.x + enemy.w - 20, enemy.y + bob + 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#fff1f2";
+        ctx.fillRect(enemy.x + enemy.w * 0.26, enemy.y + bob + enemy.h * 0.36, 5, 5);
+        ctx.fillRect(enemy.x + enemy.w * 0.62, enemy.y + bob + enemy.h * 0.36, 5, 5);
+      });
+    }
+
+    function drawStars() {
+      stars.forEach((star) => {
+        ctx.save();
+        ctx.translate(star.x, star.y);
+        ctx.rotate(star.spin);
+        ctx.fillStyle = "#facc15";
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const radius = i % 2 === 0 ? star.r : star.r * 0.46;
+          const angle = -Math.PI / 2 + i * Math.PI / 5;
+          ctx.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    function drawParticles() {
+      particles.forEach((particle) => {
+        ctx.globalAlpha = Math.max(0, particle.life / 42);
+        ctx.fillStyle = particle.color;
+        ctx.beginPath();
+        ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+    }
+
+    function roundRect(x, y, w, h, r) {
+      const radius = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.lineTo(x + w - radius, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+      ctx.lineTo(x + w, y + h - radius);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+      ctx.lineTo(x + radius, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+      ctx.lineTo(x, y + radius);
+      ctx.quadraticCurveTo(x, y, x + radius, y);
+    }
+
+    function draw() {
+      drawBackground();
+      drawStars();
+      drawEnemies();
+      drawPlayer();
+      drawParticles();
+    }
+
+    function loop(time) {
+      if (!world.running) {
+        draw();
+        return;
+      }
+
+      const delta = Math.min(32, time - world.lastTime);
+      world.lastTime = time;
+      const steps = Math.max(1, Math.round(delta / 16.67));
+
+      for (let i = 0; i < steps; i++) {
+        if (world.running) {
+          update();
+        }
+      }
+
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    function setKey(event, pressed) {
+      const key = event.key.toLowerCase();
+
+      if (key === "arrowleft" || key === "a") {
+        keys.left = pressed;
+        event.preventDefault();
+      }
+
+      if (key === "arrowright" || key === "d") {
+        keys.right = pressed;
+        event.preventDefault();
+      }
+
+      if (pressed && (key === " " || key === "arrowup" || key === "w")) {
+        jump();
+        event.preventDefault();
+      }
+    }
+
+    function bindTouchControls() {
+      document.querySelectorAll("[data-hold]").forEach((button) => {
+        const direction = button.dataset.hold;
+        const setState = (active) => {
+          keys[direction] = active;
+        };
+
+        button.addEventListener("pointerdown", (event) => {
+          event.preventDefault();
+          button.setPointerCapture(event.pointerId);
+          setState(true);
+        });
+
+        button.addEventListener("pointerup", () => setState(false));
+        button.addEventListener("pointercancel", () => setState(false));
+        button.addEventListener("lostpointercapture", () => setState(false));
+      });
+
+      document.querySelector("[data-tap='jump']").addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        jump();
+      });
+    }
+
+    window.addEventListener("resize", () => {
+      resizeCanvas();
+      if (!world.running) {
+        player.y = world.groundY - player.h;
+        draw();
+      }
+    });
+
+    window.addEventListener("keydown", (event) => setKey(event, true));
+    window.addEventListener("keyup", (event) => setKey(event, false));
+    startBtn.addEventListener("click", resetGame);
+    restartBtn.addEventListener("click", resetGame);
+    bindTouchControls();
+    resizeCanvas();
+    player.y = world.groundY - player.h;
+    draw();
+  </script>
+</body>
+</html>
