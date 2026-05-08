@@ -69,6 +69,10 @@
       border-radius: 8px;
     }
 
+    .level-card {
+      min-width: 170px;
+    }
+
     .score-label {
       display: block;
       margin-bottom: 2px;
@@ -135,6 +139,31 @@
       color: #fbbf24;
       font-size: 24px;
       font-weight: 800;
+    }
+
+    .level-banner {
+      position: absolute;
+      top: 92px;
+      left: 50%;
+      width: min(86vw, 360px);
+      padding: 12px 16px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.72);
+      color: #f8fafc;
+      font-size: clamp(18px, 4.5vw, 28px);
+      font-weight: 800;
+      text-align: center;
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.36);
+      transform: translateX(-50%) translateY(-12px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 180ms ease;
+    }
+
+    .level-banner.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
     }
 
     button {
@@ -233,8 +262,14 @@
         <span class="score-label">得分</span>
         <span class="score-value" id="score">0</span>
       </div>
+      <div class="score-card level-card">
+        <span class="score-label" id="levelName">第 1 关</span>
+        <span class="score-value" id="levelProgress">0/80</span>
+      </div>
       <div class="hint">A/D 或方向键移动，W/空格/上方向键跳跃。踩到敌人可加分。</div>
     </div>
+
+    <div class="level-banner" id="levelBanner">第 1 关</div>
 
     <div class="touch-controls" aria-hidden="true">
       <div class="touch-group">
@@ -259,22 +294,42 @@
         <button id="restartBtn" type="button">重新开始</button>
       </div>
     </section>
+
+    <section class="overlay" id="winOverlay">
+      <div class="panel">
+        <h1>通关成功</h1>
+        <p>你完成了 3 个关卡！总得分：<span class="final-score" id="winScore">0</span></p>
+        <button id="playAgainBtn" type="button">再玩一次</button>
+      </div>
+    </section>
   </main>
 
   <script>
     const canvas = document.getElementById("gameCanvas");
     const ctx = canvas.getContext("2d");
     const scoreEl = document.getElementById("score");
+    const levelNameEl = document.getElementById("levelName");
+    const levelProgressEl = document.getElementById("levelProgress");
+    const levelBanner = document.getElementById("levelBanner");
     const finalScoreEl = document.getElementById("finalScore");
+    const winScoreEl = document.getElementById("winScore");
     const startOverlay = document.getElementById("startOverlay");
     const gameOverOverlay = document.getElementById("gameOverOverlay");
+    const winOverlay = document.getElementById("winOverlay");
     const startBtn = document.getElementById("startBtn");
     const restartBtn = document.getElementById("restartBtn");
+    const playAgainBtn = document.getElementById("playAgainBtn");
 
     const keys = {
       left: false,
       right: false
     };
+
+    const levels = [
+      { name: "第 1 关", target: 80, speed: 2.45, spawnMin: 52, spawnBase: 116, starBase: 110, sky: ["#172554", "#1e293b", "#0f172a"], hill: "#0f766e" },
+      { name: "第 2 关", target: 190, speed: 3.25, spawnMin: 44, spawnBase: 96, starBase: 102, sky: ["#164e63", "#334155", "#111827"], hill: "#b45309" },
+      { name: "第 3 关", target: 330, speed: 4.05, spawnMin: 38, spawnBase: 82, starBase: 92, sky: ["#581c87", "#312e81", "#111827"], hill: "#be123c" }
+    ];
 
     const world = {
       width: 960,
@@ -285,6 +340,13 @@
       speed: 2.45,
       running: false,
       gameOver: false,
+      won: false,
+      levelIndex: 0,
+      levelStartScore: 0,
+      levelMessageTimer: 0,
+      clearTimer: 0,
+      celebrationTimer: 0,
+      winTimer: 0,
       lastTime: 0,
       spawnTimer: 0,
       starTimer: 0,
@@ -308,7 +370,36 @@
     let enemies = [];
     let stars = [];
     let particles = [];
+    let confetti = [];
     let score = 0;
+
+    function currentLevel() {
+      return levels[world.levelIndex];
+    }
+
+    function updateHud() {
+      const level = currentLevel();
+      levelNameEl.textContent = level.name;
+      levelProgressEl.textContent = `${score}/${level.target}`;
+      scoreEl.textContent = String(score);
+    }
+
+    function showLevelBanner(text) {
+      levelBanner.textContent = text;
+      levelBanner.classList.add("show");
+      world.levelMessageTimer = 92;
+    }
+
+    function applyLevelSettings() {
+      const level = currentLevel();
+      world.speed = level.speed;
+      world.spawnTimer = 52;
+      world.starTimer = 76;
+      world.difficultyTimer = 0;
+      world.levelStartScore = score;
+      updateHud();
+      showLevelBanner(level.name);
+    }
 
     function resizeCanvas() {
       const rect = canvas.getBoundingClientRect();
@@ -326,14 +417,18 @@
       enemies = [];
       stars = [];
       particles = [];
+      confetti = [];
       world.scroll = 0;
-      world.speed = 2.45;
-      world.spawnTimer = 40;
-      world.starTimer = 90;
+      world.levelIndex = 0;
+      world.levelStartScore = 0;
+      world.clearTimer = 0;
+      world.celebrationTimer = 0;
+      world.winTimer = 0;
       world.difficultyTimer = 0;
       world.scoreTick = 0;
       world.running = true;
       world.gameOver = false;
+      world.won = false;
       world.lastTime = performance.now();
 
       player.x = Math.min(124, world.width * 0.22);
@@ -343,14 +438,16 @@
       player.grounded = true;
       player.invincible = 48;
 
-      scoreEl.textContent = "0";
+      updateHud();
       startOverlay.classList.remove("show");
       gameOverOverlay.classList.remove("show");
+      winOverlay.classList.remove("show");
+      applyLevelSettings();
       requestAnimationFrame(loop);
     }
 
     function jump() {
-      if (!world.running || world.gameOver) {
+      if (!world.running || world.gameOver || world.won || world.clearTimer > 0) {
         return;
       }
 
@@ -368,7 +465,7 @@
         y: world.groundY - size,
         w: size,
         h: size,
-        vx: world.speed + 1.25 + Math.random() * 1.25,
+        vx: world.speed + 1.25 + Math.random() * (1.05 + world.levelIndex * 0.36),
         phase: Math.random() * Math.PI * 2,
         stomped: false
       });
@@ -387,7 +484,7 @@
 
     function addScore(points) {
       score += points;
-      scoreEl.textContent = String(score);
+      updateHud();
     }
 
     function endGame() {
@@ -395,6 +492,56 @@
       world.gameOver = true;
       finalScoreEl.textContent = String(score);
       gameOverOverlay.classList.add("show");
+    }
+
+    function clearLevel() {
+      world.clearTimer = 105;
+      world.celebrationTimer = 105;
+      enemies = [];
+      stars = [];
+      player.invincible = 90;
+
+      if (world.levelIndex >= levels.length - 1) {
+        startWinAnimation();
+      } else {
+        showLevelBanner(`${currentLevel().name} 通过`);
+        burst(player.x + player.w / 2, player.y + player.h / 2, "#fbbf24", 44);
+        confettiBurst(90);
+      }
+    }
+
+    function advanceLevel() {
+      world.levelIndex++;
+      enemies = [];
+      stars = [];
+      particles = [];
+      player.x = Math.min(124, world.width * 0.22);
+      player.y = world.groundY - player.h;
+      player.vx = 0;
+      player.vy = 0;
+      player.grounded = true;
+      player.invincible = 72;
+      applyLevelSettings();
+    }
+
+    function startWinAnimation() {
+      world.won = true;
+      world.clearTimer = 0;
+      world.celebrationTimer = 0;
+      world.winTimer = 0;
+      keys.left = false;
+      keys.right = false;
+      showLevelBanner("通关成功");
+      confettiBurst(160);
+      for (let i = 0; i < 90; i++) {
+        burst(Math.random() * world.width, 80 + Math.random() * 180, ["#fbbf24", "#38bdf8", "#fb7185", "#34d399"][i % 4], 1);
+      }
+    }
+
+    function finishWinAnimation() {
+      world.running = false;
+      winScoreEl.textContent = String(score);
+      winOverlay.classList.add("show");
     }
 
     function rectsOverlap(a, b) {
@@ -427,8 +574,94 @@
       }
     }
 
+    function confettiBurst(count) {
+      const colors = ["#fbbf24", "#38bdf8", "#fb7185", "#34d399", "#f8fafc", "#a78bfa"];
+
+      for (let i = 0; i < count; i++) {
+        confetti.push({
+          x: Math.random() * world.width,
+          y: -20 - Math.random() * 140,
+          vx: (Math.random() - 0.5) * 4.8,
+          vy: 2.2 + Math.random() * 4.2,
+          spin: Math.random() * Math.PI * 2,
+          turn: (Math.random() - 0.5) * 0.28,
+          size: 7 + Math.random() * 10,
+          color: colors[i % colors.length],
+          life: 90 + Math.random() * 70
+        });
+      }
+    }
+
     function update() {
+      const level = currentLevel();
       world.scroll += world.speed;
+
+      if (world.levelMessageTimer > 0) {
+        world.levelMessageTimer--;
+        if (world.levelMessageTimer === 0) {
+          levelBanner.classList.remove("show");
+        }
+      }
+
+      if (world.won) {
+        world.winTimer++;
+        player.x = Math.min(world.width - player.w - 28, player.x + 2.4);
+        player.y = world.groundY - player.h - 24 - Math.sin(world.winTimer * 0.12) * 18;
+
+        if (world.winTimer % 9 === 0) {
+          burst(40 + Math.random() * (world.width - 80), 44 + Math.random() * 210, ["#fbbf24", "#38bdf8", "#fb7185", "#34d399"][world.winTimer % 4], 6);
+        }
+
+        particles.forEach((particle) => {
+          particle.x += particle.vx;
+          particle.y += particle.vy;
+          particle.vy += 0.18;
+          particle.life--;
+        });
+        updateConfetti();
+        particles = particles.filter((particle) => particle.life > 0);
+
+        if (world.winTimer > 150) {
+          finishWinAnimation();
+        }
+        return;
+      }
+
+      if (world.clearTimer > 0) {
+        world.clearTimer--;
+        world.celebrationTimer--;
+
+        player.x = Math.min(world.width - player.w - 26, player.x + 1.55);
+        player.y = world.groundY - player.h - Math.abs(Math.sin(world.celebrationTimer * 0.12)) * 28;
+
+        if (world.celebrationTimer % 12 === 0) {
+          burst(
+            70 + Math.random() * (world.width - 140),
+            70 + Math.random() * 170,
+            ["#fbbf24", "#38bdf8", "#fb7185", "#34d399"][world.celebrationTimer % 4],
+            18
+          );
+        }
+
+        if (world.celebrationTimer % 18 === 0) {
+          confettiBurst(20);
+        }
+
+        particles.forEach((particle) => {
+          particle.x += particle.vx;
+          particle.y += particle.vy;
+          particle.vy += 0.2;
+          particle.life--;
+        });
+        updateConfetti();
+        particles = particles.filter((particle) => particle.life > 0);
+
+        if (world.clearTimer === 0) {
+          advanceLevel();
+        }
+        return;
+      }
+
       world.spawnTimer--;
       world.starTimer--;
       world.difficultyTimer++;
@@ -441,17 +674,17 @@
 
       if (world.difficultyTimer >= 420) {
         world.difficultyTimer = 0;
-        world.speed = Math.min(6.2, world.speed + 0.22);
+        world.speed = Math.min(level.speed + 1.45, world.speed + 0.2);
       }
 
       if (world.spawnTimer <= 0) {
         spawnEnemy();
-        world.spawnTimer = Math.max(46, 112 - world.speed * 7 - Math.random() * 28);
+        world.spawnTimer = Math.max(level.spawnMin, level.spawnBase - world.speed * 7 - Math.random() * 28);
       }
 
       if (world.starTimer <= 0) {
         spawnStar();
-        world.starTimer = 120 + Math.random() * 115;
+        world.starTimer = level.starBase + Math.random() * 105;
       }
 
       const input = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
@@ -488,6 +721,7 @@
         particle.vy += 0.24;
         particle.life--;
       });
+      updateConfetti();
 
       const hitBox = playerHitBox();
 
@@ -531,15 +765,21 @@
       enemies = enemies.filter((enemy) => enemy.x > -80 && !enemy.stomped);
       stars = stars.filter((star) => star.x > -60 && !star.taken);
       particles = particles.filter((particle) => particle.life > 0);
+      confetti = confetti.filter((piece) => piece.life > 0);
+
+      if (score >= level.target) {
+        clearLevel();
+      }
     }
 
     function drawBackground() {
       ctx.clearRect(0, 0, world.width, world.height);
 
+      const level = currentLevel();
       const sky = ctx.createLinearGradient(0, 0, 0, world.height);
-      sky.addColorStop(0, "#172554");
-      sky.addColorStop(0.58, "#1e293b");
-      sky.addColorStop(1, "#0f172a");
+      sky.addColorStop(0, level.sky[0]);
+      sky.addColorStop(0.58, level.sky[1]);
+      sky.addColorStop(1, level.sky[2]);
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, world.width, world.height);
 
@@ -554,7 +794,7 @@
       }
 
       drawHills("#334155", 0.28, 86, 0.56);
-      drawHills("#0f766e", 0.48, 58, 0.74);
+      drawHills(level.hill, 0.48, 58, 0.74);
 
       ctx.fillStyle = "#334155";
       ctx.fillRect(0, world.groundY, world.width, world.height - world.groundY);
@@ -675,6 +915,100 @@
       ctx.globalAlpha = 1;
     }
 
+    function updateConfetti() {
+      confetti.forEach((piece) => {
+        piece.x += piece.vx + Math.sin(piece.spin) * 0.7;
+        piece.y += piece.vy;
+        piece.vy += 0.035;
+        piece.spin += piece.turn;
+        piece.life--;
+      });
+      confetti = confetti.filter((piece) => piece.life > 0 && piece.y < world.height + 40);
+    }
+
+    function drawConfetti() {
+      confetti.forEach((piece) => {
+        ctx.save();
+        ctx.translate(piece.x, piece.y);
+        ctx.rotate(piece.spin);
+        ctx.globalAlpha = Math.max(0, Math.min(1, piece.life / 70));
+        ctx.fillStyle = piece.color;
+        ctx.fillRect(-piece.size / 2, -piece.size / 4, piece.size, piece.size / 2);
+        ctx.restore();
+      });
+      ctx.globalAlpha = 1;
+    }
+
+    function drawLevelClearShow() {
+      if (world.clearTimer <= 0 || world.won) {
+        return;
+      }
+
+      const progress = 1 - world.clearTimer / 105;
+      const pulse = Math.sin(progress * Math.PI);
+      const cx = player.x + player.w / 2;
+      const cy = player.y + player.h / 2;
+
+      ctx.save();
+      ctx.globalAlpha = 0.22 * pulse;
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillRect(0, 0, world.width, world.height);
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = 0.85 * pulse;
+      ctx.strokeStyle = "#fbbf24";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 26 + progress * 160, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 58 + progress * 210, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(world.width / 2, Math.max(96, world.height * 0.24));
+      ctx.scale(0.86 + pulse * 0.18, 0.86 + pulse * 0.18);
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = `800 ${Math.min(46, Math.max(28, world.width * 0.055))}px Arial, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.shadowColor = "rgba(251, 191, 36, 0.95)";
+      ctx.shadowBlur = 28;
+      ctx.fillText("关卡通过", 0, 0);
+      ctx.restore();
+    }
+
+    function drawWinGlow() {
+      if (!world.won) {
+        return;
+      }
+
+      const pulse = 0.5 + Math.sin(world.winTimer * 0.08) * 0.18;
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = "#fde68a";
+      ctx.beginPath();
+      ctx.arc(player.x + player.w / 2, player.y + player.h / 2, 82, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(world.width / 2, Math.max(88, world.height * 0.22));
+      ctx.rotate(Math.sin(world.winTimer * 0.04) * 0.06);
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = `800 ${Math.min(58, Math.max(34, world.width * 0.07))}px Arial, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.shadowColor = "rgba(251, 191, 36, 0.75)";
+      ctx.shadowBlur = 24;
+      ctx.fillText("通关成功", 0, 0);
+      ctx.restore();
+    }
+
     function roundRect(x, y, w, h, r) {
       const radius = Math.min(r, w / 2, h / 2);
       ctx.beginPath();
@@ -693,8 +1027,11 @@
       drawBackground();
       drawStars();
       drawEnemies();
+      drawLevelClearShow();
+      drawWinGlow();
       drawPlayer();
       drawParticles();
+      drawConfetti();
     }
 
     function loop(time) {
@@ -772,6 +1109,7 @@
     window.addEventListener("keyup", (event) => setKey(event, false));
     startBtn.addEventListener("click", resetGame);
     restartBtn.addEventListener("click", resetGame);
+    playAgainBtn.addEventListener("click", resetGame);
     bindTouchControls();
     resizeCanvas();
     player.y = world.groundY - player.h;
